@@ -1,155 +1,162 @@
 console.clear();
 
-const sound = new Howl({
-    src: ['./assets/sound.mp3'],
-    onloaderror: function() {
-        console.warn('Sound file failed to load, continuing without sound');
-    }
-});
-
-const bgm = new Howl({
-    src: ['./assets/bgm.mp3'],
-    html5: true,
-    loop: true,
-    volume: 0.2,
-    onloaderror: function() {
-        console.warn('BGM file failed to load, continuing without BGM');
-    }
-});
+const sound = new Howl({src: ['./assets/sound.mp3']});
+const bgm = new Howl({src: ['./assets/bgm.mp3'], html5:true, loop: true, volume: 0.2});
 
 var ringId = 0;
 var bgmId = 0;
 let count = 0;
 let countFlag = false;
-let isImmersive = false;
-let history = [];
-const HISTORY_KEY = 'ewoodenfish_history';
-const COUNT_KEY = 'ewoodenfish_count';
+let isImmersionMode = false;
+let historyRecords = [];
+const MAX_HISTORY = 50;
 
 function loadData() {
-    const savedCount = localStorage.getItem(COUNT_KEY);
-    if (savedCount) {
+    const savedCount = localStorage.getItem('woodenfish_count');
+    const savedHistory = localStorage.getItem('woodenfish_history');
+    
+    if (savedCount !== null) {
         count = parseInt(savedCount);
         $(".count").html(count);
+        $(".immersion-score .count").html(count);
     }
     
-    const savedHistory = localStorage.getItem(HISTORY_KEY);
-    if (savedHistory) {
-        history = JSON.parse(savedHistory);
+    if (savedHistory !== null) {
+        try {
+            historyRecords = JSON.parse(savedHistory);
+        } catch (e) {
+            historyRecords = [];
+        }
     }
 }
 
 function saveCount() {
-    localStorage.setItem(COUNT_KEY, count.toString());
+    localStorage.setItem('woodenfish_count', count.toString());
 }
 
 function saveHistory() {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+    localStorage.setItem('woodenfish_history', JSON.stringify(historyRecords));
 }
 
-function addToHistory() {
-    if (count > 0) {
-        const now = new Date();
-        const dateStr = now.toLocaleString('zh-CN', {
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit'
-        });
-        
-        history.unshift({
-            date: dateStr,
-            score: count
-        });
-        
-        if (history.length > 20) {
-            history = history.slice(0, 20);
-        }
-        
-        saveHistory();
+function addHistoryRecord() {
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    
+    historyRecords.unshift({
+        merit: count,
+        time: timeStr,
+        timestamp: now.getTime()
+    });
+    
+    if (historyRecords.length > MAX_HISTORY) {
+        historyRecords.pop();
     }
+    
+    saveHistory();
 }
 
 function startAnimate() {
     $(".count").css("transform", "scale(1.1)");
     $(".woodenfish").css('transform', 'scale(.99)');
+    $(".immersion-score .count").css("transform", "scale(1.1)");
+    $(".immersion-woodenfish").css('transform', 'scale(.99)');
 }
 
 function initAnimate() {
     $(".count").css("transform", "scale(1)");
     $(".woodenfish").css('transform', 'scale(1)');
+    $(".immersion-score .count").css("transform", "scale(1)");
+    $(".immersion-woodenfish").css('transform', 'scale(1)');
 }
 
 function counter() {
     countFlag = true;
     count++;
     $(".count").html(count);
-    saveCount();
+    $(".immersion-score .count").html(count);
     startAnimate();
-    try {
-        if (ringId != 0) {
-            if (sound.playing()) {
-                sound.stop(ringId);
-            }
-            sound.play(ringId);
-        } else {
-            ringId = sound.play();
+    saveCount();
+    addHistoryRecord();
+    if (ringId != 0) {
+        if (sound.playing()) {
+            sound.stop(ringId);
         }
-    } catch (e) {
-        console.warn('Sound playback error:', e);
-    }
-}
-
-function toggleImmersiveMode() {
-    isImmersive = !isImmersive;
-    if (isImmersive) {
-        $("body").addClass("immersive-mode");
+        sound.play(ringId);
     } else {
-        $("body").removeClass("immersive-mode");
+        ringId = sound.play();
     }
 }
 
-function showHistory() {
-    const historyList = $("#historyList");
-    historyList.empty();
-    
-    if (history.length === 0) {
-        historyList.html('<div class="empty-history">暂无历史记录</div>');
+function toggleImmersionMode() {
+    isImmersionMode = !isImmersionMode;
+    if (isImmersionMode) {
+        $("#immersionMode").addClass("active");
+        $("body").addClass("overlay-active");
     } else {
-        history.forEach((item, index) => {
-            const itemHtml = `
-                <div class="history-item">
-                    <span class="date">${item.date}</span>
-                    <span class="score">${item.score} 功德</span>
-                </div>
-            `;
-            historyList.append(itemHtml);
-        });
+        $("#immersionMode").removeClass("active");
+        $("body").removeClass("overlay-active");
+    }
+}
+
+function exitImmersionMode() {
+    if (isImmersionMode) {
+        isImmersionMode = false;
+        $("#immersionMode").removeClass("active");
+        $("body").removeClass("overlay-active");
+    }
+}
+
+function toggleHistoryPanel() {
+    $("#historyPanel").toggleClass("open");
+    updateHistoryDisplay();
+}
+
+function closeHistoryPanel() {
+    $("#historyPanel").removeClass("open");
+}
+
+function updateHistoryDisplay() {
+    const content = $(".history-content");
+    
+    if (historyRecords.length === 0) {
+        content.html('<div class="history-empty">暂无记录</div>');
+        return;
     }
     
-    $("#historyModal").show();
+    let html = '';
+    historyRecords.forEach(record => {
+        html += `
+            <div class="history-item">
+                <div class="time">${record.time}</div>
+                <div class="merit">${record.merit} 功德</div>
+            </div>
+        `;
+    });
+    
+    content.html(html);
 }
 
-function hideHistory() {
-    $("#historyModal").hide();
-}
-
-function resetCount() {
+function resetMerit() {
     if (count > 0) {
-        if (confirm(`确定要重置功德吗？当前功德: ${count}\n将保存到历史记录。`)) {
-            addToHistory();
+        if (confirm('确定要恢复初始功德吗？当前功德将归零。')) {
             count = 0;
             $(".count").html(count);
+            $(".immersion-score .count").html(count);
             saveCount();
+            addHistoryRecord();
         }
-    } else {
-        alert("当前功德为0，无需重置");
     }
 }
 
 $(document).keydown(function (e) {
+    if (e.key === "Escape") {
+        exitImmersionMode();
+        closeHistoryPanel();
+        return;
+    }
+    
     if (e.key == " " && e) {
+        e.preventDefault();
         if (!countFlag) {
             counter();
         }
@@ -175,6 +182,14 @@ if (typeof window.orientation !== 'undefined') {
     $(".woodenfish").on('touchend',function(e) {
         initAnimate();
     });
+
+    $(".immersion-woodenfish").on('touchstart',function(e) {
+        counter();
+    });
+    
+    $(".immersion-woodenfish").on('touchend',function(e) {
+        initAnimate();
+    });
 }else{
     $(".woodenfish").mouseup(function () {
         initAnimate();
@@ -183,42 +198,44 @@ if (typeof window.orientation !== 'undefined') {
     $(".woodenfish").mousedown(function () {
         counter();
     });
+
+    $(".immersion-woodenfish").mouseup(function () {
+        initAnimate();
+    });
+    
+    $(".immersion-woodenfish").mousedown(function () {
+        counter();
+    });
 }
 
 $(".logo").click(function (e) {
-    e.stopPropagation();
-    try {
-        if (bgm.playing() && bgm.state().toString() == "loaded") {
-            bgm.pause(bgmId);
+    if (bgm.playing() && bgm.state().toString() == "loaded") {
+        bgm.pause(bgmId);
+    } else {
+        if (bgmId != 0) {
+            bgm.play(bgmId);
         } else {
-            if (bgmId != 0) {
-                bgm.play(bgmId);
-            } else {
-                bgmId = bgm.play();
-            }
+            bgmId = bgm.play();
         }
-    } catch (err) {
-        console.warn('BGM control error:', err);
     }
-    toggleImmersiveMode();
+    toggleImmersionMode();
 });
 
-$("#historyBtn").click(function() {
-    showHistory();
+$("#historyBtn").click(function(e) {
+    e.preventDefault();
+    toggleHistoryPanel();
 });
 
-$("#resetBtn").click(function() {
-    resetCount();
+$("#closeHistory").click(function(e) {
+    e.preventDefault();
+    closeHistoryPanel();
 });
 
-$(".close").click(function() {
-    hideHistory();
+$("#resetBtn").click(function(e) {
+    e.preventDefault();
+    resetMerit();
 });
 
-$(window).click(function(event) {
-    if ($(event.target).is("#historyModal")) {
-        hideHistory();
-    }
+$(document).ready(function() {
+    loadData();
 });
-
-loadData();
